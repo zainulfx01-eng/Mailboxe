@@ -1,0 +1,265 @@
+import { api, publicShell, icons, toast, openDialog, setBusy, emptyState, esc } from './app.js';
+import { keyFormatError, fmtDate } from './util.js';
+
+const TOKEN_KEY = 'eip-portal-token';
+const BATCH_KEY = 'eip-portal-batch';
+
+function getToken() {
+  try { return sessionStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; }
+}
+function getBatch() {
+  try { return JSON.parse(sessionStorage.getItem(BATCH_KEY) || 'null'); } catch (e) { return null; }
+}
+function saveSession(token, batch) {
+  try {
+    sessionStorage.setItem(TOKEN_KEY, token);
+    sessionStorage.setItem(BATCH_KEY, JSON.stringify(batch || null));
+  } catch (e) { return; }
+}
+export function clearSession() {
+  try {
+    sessionStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(BATCH_KEY);
+  } catch (e) { return; }
+}
+
+function batchCard(batch, mailboxes) {
+  const b = batch || {};
+  const lines = [
+    b.name ? ['Batch', b.name] : null,
+    b.description ? ['About', b.description] : null,
+    mailboxes != null ? ['Mailboxes', String(mailboxes)] : null,
+    b.expires_at ? ['Expires', fmtDate(b.expires_at)] : null,
+  ].filter(Boolean);
+  return `<div class="card" style="padding:16px;margin-top:16px">
+    <div class="flex items-center gap-2" style="margin-bottom:12px">
+      <span class="badge badge-green"><span class="dot"></span>Access granted</span>
+    </div>
+    <div style="font-size:12.5px;line-height:1.9;color:var(--text-2)">
+      ${lines.map((pair) => esc(pair[0]) + ': <span style="color:var(--text)">' + esc(pair[1]) + '</span>').join('<br/>')}
+    </div>
+    <a href="#/inbox" class="btn btn-primary" style="width:100%;margin-top:14px">Open mailboxes</a>
+  </div>`;
+}
+
+export async function renderPortal() {
+  const main = publicShell({
+    body: `<div style="max-width:440px;margin:7vh auto 0">
+      <h1 style="font-size:24px;font-weight:700;letter-spacing:-.02em;margin:0">EMAIL INBOX PORTAL</h1>
+      <p style="font-size:13px;color:var(--text-2);margin:8px 0 20px;line-height:1.6">Enter your access key to access your assigned email service.</p>
+      <form id="key-form" class="card" style="padding:18px">
+        <label class="label">Access key</label>
+        <input class="input" id="key-input" name="key" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" style="font-family:ui-monospace,monospace;letter-spacing:.08em"/>
+        <p id="key-error" style="font-size:12px;color:#f87171;margin:8px 0 0;min-height:16px"></p>
+        <button class="btn btn-primary" type="submit" id="key-submit" style="width:100%;margin-top:10px">Load Batch</button>
+        <button class="btn btn-line" type="button" id="key-clear" style="width:100%;margin-top:8px;display:none">Clear</button>
+      </form>
+      <div id="key-result"></div>
+      <p style="font-size:11.5px;color:var(--text-2);margin-top:20px;line-height:1.6">Keys are personal to your batch. Do not share them. Repeated wrong attempts are rate limited.</p>
+    </div>`,
+  });
+  icons();
+
+  const form = main.querySelector('#key-form');
+  const input = main.querySelector('#key-input');
+  const errEl = main.querySelector('#key-error');
+  const result = main.querySelector('#key-result');
+  const submit = main.querySelector('#key-submit');
+  const clearBtn = main.querySelector('#key-clear');
+
+  const existing = getToken();
+  const saved = getBatch();
+  if (existing && saved) {
+    result.innerHTML = batchCard(saved, saved.mailbox_count);
+    clearBtn.style.display = 'block';
+    clearBtn.textContent = 'Use a different key';
+  }
+
+  clearBtn.addEventListener('click', () => {
+    clearSession();
+    input.value = '';
+    result.innerHTML = '';
+    errEl.textContent = '';
+    clearBtn.style.display = 'none';
+    input.focus();
+  });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    errEl.textContent = '';
+    const raw = input.value;
+    const bad = keyFormatError(raw);
+    if (bad) { errEl.textContent = bad; return; }
+    setBusy(submit, true, 'Checking');
+    try {
+      const res = await api('/portal/validate', { method: 'POST', body: { key: raw.trim() }, auth: false });
+      const token = res && (res.token || res.session_token);
+      if (!token) throw new Error('The server did not return a session. Try again.');
+      const batch = res.batch || {};
+      saveSession(token, Object.assign({}, batch, { mailbox_count: res.mailbox_count != null ? res.mailbox_count : batch.mailbox_count }));
+      input.value = '';
+      result.innerHTML = batchCard(batch, res.mailbox_count);
+      clearBtn.style.display = 'block';
+      clearBtn.textContent = 'Use a different key';
+      toast('Access granted', 'ok');
+    } catch (err) {
+      errEl.textContent = err.status === 429 ? 'Too many attempts. Wait a minute and try again.' : (err.message || 'That key did not work.');
+    } finally {
+      setBusy(submit, false);
+    }
+  });
+}
+
+function emailCard(m) {
+  const used = Boolean(m.used);
+  return `<div class="email-card${used ? ' used' : ''}" data-card="${esc(m.id)}">
+    <div class="flex items-start justify-between gap-3">
+      <p class="email-addr"><i data-lucide="mail" style="width:15px;height:15px;color:#7aa9f5;flex:0 0 auto"></i>${esc(m.email || m.address || '')}</p>
+      <span class="status-pill ${used ? 'status-used' : 'status-available'}"><span class="dot"></span>${used ? 'Used' : 'Available'}</span>
+    </div>
+    <div class="email-actions">
+      <button class="btn btn-copy btn-sm" data-copy="${esc(m.email || m.address || '')}"><i data-lucide="copy"></i>Copy</button>
+      <button class="btn btn-otp btn-sm" data-otp="${esc(m.id)}"><i data-lucide="inbox"></i>Get OTP</button>
+      <button class="btn btn-used btn-sm${used ? ' is-used' : ''}" data-used="${esc(m.id)}" data-state="${used ? 'true' : 'false'}">${used ? 'Unmark' : 'Mark Used'}</button>
+    </div>
+  </div>`;
+}
+
+export async function renderInbox() {
+  const token = getToken();
+  if (!token) {
+    publicShell({
+      body: `<div style="max-width:420px;margin:10vh auto 0" class="card">
+        ${emptyState('key-round', 'No active access key', 'Enter your access key to load your assigned mailboxes.', '<a href="#/portal" class="btn btn-primary btn-sm" style="margin-top:6px">Enter access key</a>')}
+      </div>`,
+    });
+    icons();
+    return;
+  }
+
+  const main = publicShell({
+    body: `<div style="margin-top:14px">
+      <div class="flex items-center justify-between gap-3">
+        <div style="min-width:0">
+          <h1 style="font-size:17px;font-weight:650;margin:0">Your mailboxes</h1>
+          <p id="batch-line" style="font-size:11.5px;color:var(--text-2);margin:3px 0 0"></p>
+        </div>
+        <a href="#/portal" style="font-size:12px;color:#7aa9f5;white-space:nowrap">Change key</a>
+      </div>
+      <div id="inbox-list" class="grid gap-3" style="margin-top:14px">
+        <div class="skeleton" style="height:92px"></div>
+        <div class="skeleton" style="height:92px"></div>
+      </div>
+    </div>`,
+  });
+  icons();
+
+  const batch = getBatch();
+  const line = main.querySelector('#batch-line');
+  if (batch && batch.name) line.textContent = batch.name + (batch.expires_at ? ' · expires ' + fmtDate(batch.expires_at) : '');
+
+  const list = main.querySelector('#inbox-list');
+  let mailboxes = [];
+
+  async function load() {
+    try {
+      const res = await api('/portal/mailboxes', { token });
+      mailboxes = (res && (res.mailboxes || res.data)) || [];
+    } catch (err) {
+      if (err.status === 401 || err.status === 403) {
+        clearSession();
+        list.innerHTML = `<div class="card">${emptyState('lock', 'Session expired', 'That key session has ended. Enter your access key again.', '<a href="#/portal" class="btn btn-primary btn-sm" style="margin-top:6px">Enter access key</a>')}</div>`;
+        icons();
+        return;
+      }
+      list.innerHTML = `<div class="card">${emptyState('alert-triangle', 'Could not load mailboxes', err.message || 'The server did not answer. Try again in a moment.')}</div>`;
+      icons();
+      return;
+    }
+    paint();
+  }
+
+  function paint() {
+    if (!mailboxes.length) {
+      list.innerHTML = `<div class="card">${emptyState('inbox', 'No mailboxes in this batch', 'Your key is valid but no mailbox is assigned to it yet. Contact the administrator.')}</div>`;
+      icons();
+      return;
+    }
+    list.innerHTML = mailboxes.map(emailCard).join('');
+    icons();
+  }
+
+  list.addEventListener('click', async (e) => {
+    const copy = e.target.closest('[data-copy]');
+    const otp = e.target.closest('[data-otp]');
+    const used = e.target.closest('[data-used]');
+
+    if (copy) {
+      const value = copy.dataset.copy;
+      try {
+        await navigator.clipboard.writeText(value);
+        toast('Email copied successfully', 'ok');
+      } catch (err) {
+        const ta = document.createElement('textarea');
+        ta.value = value;
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); toast('Email copied successfully', 'ok'); }
+        catch (e2) { toast('Copy failed, long-press the address to copy', 'warn'); }
+        ta.remove();
+      }
+    }
+
+    if (otp) {
+      setBusy(otp, true, 'Fetching');
+      try {
+        const res = await api('/portal/mailboxes/' + otp.dataset.otp + '/latest', { token });
+        setBusy(otp, false);
+        const msg = res && (res.message || res.latest || null);
+        if (!msg) {
+          openDialog({
+            title: 'Inbox is empty',
+            description: 'No messages in this mailbox yet. Try again in a few seconds.',
+            submitLabel: 'Close',
+            onSubmit: async (fd, wrap) => { wrap.remove(); },
+          });
+          return;
+        }
+        openDialog({
+          title: msg.subject || '(no subject)',
+          description: 'From ' + (msg.from || msg.sender || 'unknown sender') + ' · ' + fmtDate(msg.received_at || msg.receivedDateTime),
+          submitLabel: 'Close',
+          body: `<div class="card-quiet" style="padding:12px;max-height:44vh;overflow:auto"><div class="msg-view">${esc(msg.body || msg.body_preview || '(no body text)')}</div></div>
+            <p style="font-size:11px;color:var(--text-2);margin:0">Codes are shown exactly as they arrive. Nothing is copied or filled in automatically.</p>`,
+          onSubmit: async (fd, wrap) => { wrap.remove(); },
+        });
+      } catch (err) {
+        setBusy(otp, false);
+        toast(err.status === 404 ? 'No messages in that mailbox yet' : (err.message || 'Could not fetch the latest email'), 'error');
+      }
+    }
+
+    if (used) {
+      const id = used.dataset.used;
+      const nextState = used.dataset.state !== 'true';
+      const previous = mailboxes.slice();
+      mailboxes = mailboxes.map((m) => (String(m.id) === String(id) ? Object.assign({}, m, { used: nextState }) : m));
+      paint();
+      try {
+        await api('/portal/mailboxes/' + id + '/used', { method: 'POST', body: { used: nextState }, token });
+        toast(nextState ? 'Marked as used' : 'Marked available', 'ok');
+      } catch (err) {
+        mailboxes = previous;
+        paint();
+        toast(err.message || 'Could not update that mailbox', 'error');
+      }
+    }
+  });
+
+  load();
+}
+
+export const portalViews = {
+  '#/portal': renderPortal,
+  '#/inbox': renderInbox,
+};

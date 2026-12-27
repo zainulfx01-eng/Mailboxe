@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Offline tests</title>
+<link rel="stylesheet" href="./styles.css" />
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body style="padding:20px">
+<div class="max-w-2xl mx-auto space-y-4">
+  <h1 style="font-size:18px;font-weight:650;margin:0">Offline tests</h1>
+  <p style="font-size:12.5px;color:var(--text-2);margin:0">Pure functions only. No network, no database.</p>
+  <div id="summary" class="card" style="padding:14px"></div>
+  <div id="results" class="space-y-1.5"></div>
+</div>
+<script type="module">
+import { esc, maskKey, isPast, keyStatus, mailboxStatus, batchStatus, keyFormatError, timeAgo, fmtDate, tally, pct, initials } from './util.js';
+
+const results = [];
+function test(name, fn) {
+  try { fn(); results.push({ name, ok: true }); }
+  catch (e) { results.push({ name, ok: false, error: e.message }); }
+}
+function eq(actual, expected) {
+  const a = JSON.stringify(actual);
+  const b = JSON.stringify(expected);
+  if (a !== b) throw new Error('expected ' + b + ' got ' + a);
+}
+const now = '2026-12-27T08:00:00Z';
+
+test('esc strips tags', () => eq(esc('<b>x</b>'), '&lt;b&gt;x&lt;/b&gt;'));
+test('esc handles null', () => eq(esc(null), ''));
+test('maskKey hides middle', () => eq(maskKey('ABCDEFGH12345678'), 'ABCD••••••5678'));
+test('maskKey short key', () => eq(maskKey('ABC'), 'A••••••'));
+test('maskKey empty', () => eq(maskKey(''), '—'));
+test('isPast true for old date', () => eq(isPast('2026-01-01T00:00:00Z', now), true));
+test('isPast false for future', () => eq(isPast('2027-01-01T00:00:00Z', now), false));
+test('isPast false when empty', () => eq(isPast(null, now), false));
+test('keyStatus active', () => eq(keyStatus({ expires_at: '2027-01-01T00:00:00Z' }, now), 'active'));
+test('keyStatus expired', () => eq(keyStatus({ expires_at: '2026-01-01T00:00:00Z' }, now), 'expired'));
+test('keyStatus revoked wins', () => eq(keyStatus({ revoked_at: now, expires_at: '2027-01-01T00:00:00Z' }, now), 'revoked'));
+test('keyStatus inactive flag', () => eq(keyStatus({ active: false }, now), 'inactive'));
+test('mailboxStatus connected', () => eq(mailboxStatus({ connected_at: now, token_expires_at: '2027-01-01T00:00:00Z' }, now), 'active'));
+test('mailboxStatus needs reauth flag', () => eq(mailboxStatus({ connected_at: now, needs_reauth: true }, now), 'reauth'));
+test('mailboxStatus expired token', () => eq(mailboxStatus({ connected_at: now, token_expires_at: '2026-01-01T00:00:00Z' }, now), 'reauth'));
+test('mailboxStatus never connected', () => eq(mailboxStatus({}, now), 'disconnected'));
+test('batchStatus active', () => eq(batchStatus({ expires_at: '2027-01-01T00:00:00Z' }, now), 'active'));
+test('batchStatus expired', () => eq(batchStatus({ expires_at: '2026-01-01T00:00:00Z' }, now), 'expired'));
+test('batchStatus scheduled', () => eq(batchStatus({ starts_at: '2027-01-01T00:00:00Z' }, now), 'scheduled'));
+test('key format rejects empty', () => eq(keyFormatError('') !== '', true));
+test('key format rejects short', () => eq(keyFormatError('abc') !== '', true));
+test('key format rejects symbols', () => eq(keyFormatError('abcd$efgh') !== '', true));
+test('key format accepts normal key', () => eq(keyFormatError('ABCD-1234-EFGH'), ''));
+test('timeAgo minutes', () => eq(timeAgo('2026-12-27T07:30:00Z', now), '30m ago'));
+test('timeAgo hours', () => eq(timeAgo('2026-12-27T05:00:00Z', now), '3h ago'));
+test('timeAgo days', () => eq(timeAgo('2026-12-24T08:00:00Z', now), '3d ago'));
+test('timeAgo empty', () => eq(timeAgo(null, now), '—'));
+test('fmtDate empty', () => eq(fmtDate(null), '—'));
+test('tally counts groups', () => eq(tally([{ s: 'a' }, { s: 'a' }, { s: 'b' }], (r) => r.s), { a: 2, b: 1 }));
+test('pct floors at 2 when non zero', () => eq(pct(1, 1000), 2));
+test('pct zero whole', () => eq(pct(0, 0), 0));
+test('initials from friendly name', () => eq(initials({ friendly_name: 'Main Support' }), 'MS'));
+test('initials single word', () => eq(initials({ email: 'sales@example.com' }), 'SA'));
+
+const passed = results.filter((r) => r.ok).length;
+document.getElementById('summary').innerHTML = '<p style="margin:0;font-size:13px;font-weight:600;color:' + (passed === results.length ? '#4ade80' : '#f87171') + '">'
+  + passed + ' of ' + results.length + ' passing</p>';
+document.getElementById('results').innerHTML = results.map((r) =>
+  '<div class="card" style="padding:9px 12px;font-size:12.5px;display:flex;gap:8px;align-items:flex-start">'
+  + '<span style="color:' + (r.ok ? '#4ade80' : '#f87171') + '">' + (r.ok ? 'PASS' : 'FAIL') + '</span>'
+  + '<span style="color:var(--text-2)">' + r.name + (r.ok ? '' : ' · ' + r.error) + '</span></div>'
+).join('');
+</script>
+</body>
+</html>
