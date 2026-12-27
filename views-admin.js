@@ -27,6 +27,18 @@ async function countWhere(table, build) {
   }
 }
 
+
+function readMsState() {
+  const hash = location.hash || '';
+  const qIndex = hash.indexOf('?');
+  if (qIndex === -1) return { ok: false, error: '' };
+  const params = new URLSearchParams(hash.slice(qIndex + 1));
+  return {
+    ok: params.get('ms_ok') === '1',
+    error: params.get('ms_error') || '',
+  };
+}
+
 function errorNotice(message) {
   return `<div class="notice notice-error"><i data-lucide="alert-triangle"></i><div>${esc(message)}</div></div>`;
 }
@@ -195,7 +207,10 @@ export async function renderMailboxes() {
   const { data: mailboxes, error } = await fetchRows('mailboxes', (q) => q.order('created_at', { ascending: false }));
   const { data: groups } = await fetchRows('mailbox_groups');
 
+  const msState = readMsState();
   root.innerHTML = `
+    ${msState.ok ? '<div class="notice notice-info"><i data-lucide="check-circle"></i><div>Microsoft returned successfully. If no mailbox appears below, the token exchange failed on the worker.</div></div>' : ''}
+    ${msState.error ? '<div class="notice notice-error"><i data-lucide="alert-triangle"></i><div>Microsoft said: ' + esc(msState.error) + '</div></div>' : ''}
     ${error ? errorNotice(error) : ''}
     ${!error && !mailboxes.length ? `<div class="notice notice-info"><i data-lucide="info"></i><div>No mailboxes connected. Outlook and Microsoft 365 accounts are added with Microsoft sign-in, never with a password.</div></div>` : ''}
     <div class="flex flex-col sm:flex-row gap-2">
