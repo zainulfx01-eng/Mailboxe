@@ -6,7 +6,7 @@ export const config = {
   SUPABASE_ANON_KEY: 'sb_publishable_lvRf-oItTxoKJbkuxTK1Rw_-7dMaDa5',
   WORKER_URL: '',
   APP_NAME: 'Email Inbox Portal',
-  SUPPORT_EMAIL: '',
+  SUPPORT_EMAIL: 'zainulfx01@gmail.com',
 };
 
 export const hasSupabase = () => Boolean(config.SUPABASE_URL && config.SUPABASE_ANON_KEY);
