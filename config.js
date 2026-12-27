@@ -4,7 +4,7 @@
 export const config = {
   SUPABASE_URL: 'https://ipaczoijdfgyhpdcufdk.supabase.co',
   SUPABASE_ANON_KEY: 'sb_publishable_lvRf-oItTxoKJbkuxTK1Rw_-7dMaDa5',
-  WORKER_URL: '',
+  WORKER_URL: 'https://email-portal.zainulfx01.workers.dev',
   APP_NAME: 'Email Inbox Portal',
   SUPPORT_EMAIL: 'zainulfx01@gmail.com',
 };
