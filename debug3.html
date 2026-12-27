@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Connection check 4</title>
+<link rel="stylesheet" href="./styles.css" />
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body style="padding:16px">
+<div class="max-w-xl mx-auto space-y-3">
+  <h1 style="font-size:17px;font-weight:650">Connection check</h1>
+  <div id="out" class="card" style="padding:14px;font-size:12.5px;line-height:1.9;word-break:break-all">Checking...</div>
+</div>
+<script type="module">
+const out = document.getElementById('out');
+const lines = [];
+function add(label, value, ok) {
+  lines.push('<div><span style="color:var(--text-2)">' + label + ':</span> <span style="color:' + (ok === true ? '#4ade80' : ok === false ? '#f87171' : 'var(--text)') + '">' + (value == null || value === '' ? '(empty)' : value) + '</span></div>');
+}
+try {
+  const cfgMod = await import('./config.js?v=3');
+  const config = cfgMod.config;
+  const sbMod = await import('https://esm.sh/@supabase/supabase-js@2.45.4');
+  const createClient = sbMod.createClient;
+  add('Project URL', config.SUPABASE_URL);
+  const urlRef = (config.SUPABASE_URL || '').replace('https://','').split('.')[0];
+  add('Project ref from URL', urlRef);
+  const client = createClient(config.SUPABASE_URL, config.SUPABASE_ANON_KEY, { auth: { storageKey: 'eip-auth' } });
+  const { data: sdata } = await client.auth.getSession();
+  const session = sdata && sdata.session;
+  if (!session) {
+    add('Signed in', 'NO SESSION. Sign in on the main site first, then open this page.', false);
+  } else {
+    add('Signed in as', session.user.email, true);
+    add('Session user id', session.user.id);
+    const { data: profile, error } = await client.from('profiles').select('id,email,role').eq('id', session.user.id).maybeSingle();
+    add('Profile lookup error', error ? error.message : 'none', error ? false : true);
+    add('Profile found', profile ? 'yes' : 'NO ROW', profile ? true : false);
+    if (profile) {
+      add('Profile id', profile.id);
+      add('Profile role', profile.role, profile.role === 'admin');
+    }
+    const { data: ping, error: pingErr } = await client.from('batches').select('id', { count: 'exact', head: true });
+    add('Batches table', pingErr ? 'ERROR: ' + pingErr.message : 'readable', pingErr ? false : true);
+  }
+} catch (e) {
+  add('Unexpected error', e.message, false);
+}
+out.innerHTML = lines.join('');
+</script>
+</body>
+</html>
