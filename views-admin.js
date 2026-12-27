@@ -405,13 +405,17 @@ export async function renderBatches() {
       </label>`;
     }).join('');
 
-    openDialog({
+    const dlg = openDialog({
       title: 'Create batch',
       description: 'Tick the mailboxes for this batch. A unique access key is generated and shown once.',
       submitLabel: 'Create batch',
       busyLabel: 'Creating',
       body: `
-        <div style="display:flex;flex-direction:column;gap:8px">
+        ${list ? `<label style="display:flex;align-items:center;gap:8px;padding:9px 10px;border:1px solid var(--border);border-radius:10px;background:#171E2B;font-size:12px;color:#9CA8BC">
+          <input type="checkbox" id="tick-all" style="width:16px;height:16px;accent-color:#347FEA"/>
+          <span id="tick-count">Select all</span>
+        </label>` : ''}
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
           ${list || '<div class="notice notice-info"><i data-lucide="info"></i><div>No mailboxes connected yet. Connect one on the Mailboxes page first.</div></div>'}
         </div>`,
       onSubmit: async (fd) => {
@@ -457,6 +461,22 @@ export async function renderBatches() {
         }
       },
     });
+
+    const tickAll = dlg.querySelector('#tick-all');
+    if (tickAll) {
+      const boxes = dlg.querySelectorAll('input[name="mailbox_ids"]');
+      const label = dlg.querySelector('#tick-count');
+      const sync = () => {
+        const on = Array.from(boxes).filter((b) => b.checked).length;
+        label.textContent = on ? on + ' of ' + boxes.length + ' selected' : 'Select all';
+        tickAll.checked = on === boxes.length && boxes.length > 0;
+      };
+      tickAll.addEventListener('change', () => {
+        boxes.forEach((b) => { b.checked = tickAll.checked; });
+        sync();
+      });
+      boxes.forEach((b) => b.addEventListener('change', sync));
+    }
   });
 
   list.addEventListener('click', async (e) => {
@@ -664,7 +684,8 @@ export async function renderKeys() {
           <td style="color:var(--text-2)">${esc(k.last_used_at ? timeAgo(k.last_used_at) : 'Never')}</td>
           <td style="text-align:right;white-space:nowrap">
             <button class="btn btn-line btn-sm" data-regen="${esc(k.id)}">Regenerate</button>
-            <button class="btn btn-danger btn-sm" data-revoke="${esc(k.id)}">Revoke</button>
+            <button class="btn btn-line btn-sm" data-revoke="${esc(k.id)}">Revoke</button>
+            <button class="btn btn-danger btn-sm" data-delbatch="${esc(k.batch_id || '')}">Delete batch</button>
           </td>
         </tr>`;
       }).join('')}</tbody></table></div>`;
@@ -677,6 +698,22 @@ export async function renderKeys() {
   list.addEventListener('click', (e) => {
     const regen = e.target.closest('[data-regen]');
     const revoke = e.target.closest('[data-revoke]');
+    const delBatch = e.target.closest('[data-delbatch]');
+    if (delBatch) {
+      const bid = delBatch.dataset.delbatch;
+      if (!bid) { toast('This key has no batch attached', 'error'); return; }
+      openDialog({
+        title: 'Delete the whole batch?',
+        description: 'This removes the batch, its access keys, its members and its mailbox links. Portals opened with this key are signed out now. Cannot be undone.',
+        submitLabel: 'Delete batch',
+        danger: true,
+        onSubmit: async () => {
+          await api('/admin/batches/' + bid, { method: 'DELETE' });
+          toast('Batch deleted');
+          renderKeys();
+        },
+      });
+    }
     if (regen) {
       openDialog({
         title: 'Regenerate this key?',
