@@ -261,7 +261,7 @@ export async function renderMailboxes() {
   filter.addEventListener('change', paint);
   paint();
 
-  root.querySelector('#connect-mb').addEventListener('click', async (e) => {
+  document.getElementById('connect-mb').addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     setBusy(btn, true, 'Opening');
     try {
@@ -371,7 +371,7 @@ export async function renderBatches() {
   root.querySelector('#bt-filter').addEventListener('change', paint);
   paint();
 
-  root.querySelector('#new-batch').addEventListener('click', () => {
+  document.getElementById('new-batch').addEventListener('click', () => {
     openDialog({
       title: 'Create batch',
       description: 'The access key is generated on the server and shown to you once.',
@@ -502,7 +502,7 @@ export async function renderMembers() {
   root.querySelector('#mem-search').addEventListener('input', paint);
   paint();
 
-  root.querySelector('#invite').addEventListener('click', () => {
+  document.getElementById('invite').addEventListener('click', () => {
     openDialog({
       title: 'Invite member',
       description: 'They get an email with a sign-up link. Access still needs a valid batch key.',
