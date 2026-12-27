@@ -2,7 +2,7 @@
 // Never put the Supabase service-role key, the Microsoft client secret or any
 // refresh token in this file. This file ships to the browser.
 export const config = {
-  SUPABASE_URL: 'https://ipaczoijdfgyhpdcufdk.supabase.co/rest/v1/',
+  SUPABASE_URL: 'https://ipaczoijdfgyhpdcufdk.supabase.co',
   SUPABASE_ANON_KEY: 'sb_publishable_lvRf-oItTxoKJbkuxTK1Rw_-7dMaDa5',
   WORKER_URL: '',
   APP_NAME: 'Email Inbox Portal',
