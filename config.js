@@ -3,7 +3,7 @@
 // refresh token in this file. This file ships to the browser.
 export const config = {
   SUPABASE_URL: '',
-  SUPABASE_ANON_KEY: '',
+  SUPABASE_ANON_KEY: 'sb_publishable_lvRf-oItTxoKJbkuxTK1Rw_-7dMaDa5',
   WORKER_URL: '',
   APP_NAME: 'Email Inbox Portal',
   SUPPORT_EMAIL: '',
