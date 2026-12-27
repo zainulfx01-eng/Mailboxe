@@ -98,16 +98,29 @@ export async function renderPortal() {
       const batch = res.batch || {};
       saveSession(token, Object.assign({}, batch, { mailbox_count: res.mailbox_count != null ? res.mailbox_count : batch.mailbox_count }));
       input.value = '';
-      result.innerHTML = batchCard(batch, res.mailbox_count);
-      clearBtn.style.display = 'block';
-      clearBtn.textContent = 'Use a different key';
       toast('Access granted', 'ok');
+      location.hash = '#/inbox';
+      return;
     } catch (err) {
       errEl.textContent = err.status === 429 ? 'Too many attempts. Wait a minute and try again.' : (err.message || 'That key did not work.');
     } finally {
       setBusy(submit, false);
     }
   });
+}
+
+
+function extractCode(text) {
+  const raw = String(text || '');
+  if (!raw) return '';
+  const near = /(?:code|otp|passcode|pin|verification|verify|one[- ]time)[^0-9A-Za-z]{0,24}([0-9]{4,8}|[A-Z0-9]{5,8})/i;
+  const nearMatch = raw.match(near);
+  if (nearMatch) return nearMatch[1].trim();
+  const digits = raw.match(/\b([0-9]{4,8})\b/g);
+  if (digits && digits.length) return digits.sort((a, b) => b.length - a.length)[0];
+  const mixed = raw.match(/\b(?=[A-Z0-9]*[0-9])(?=[A-Z0-9]*[A-Z])[A-Z0-9]{5,8}\b/);
+  if (mixed) return mixed[0];
+  return '';
 }
 
 function emailCard(m) {
@@ -225,14 +238,32 @@ export async function renderInbox() {
           });
           return;
         }
-        openDialog({
+        const bodyText = msg.body || msg.body_preview || '';
+        const code = extractCode(bodyText);
+        const viewer = openDialog({
           title: msg.subject || '(no subject)',
           description: 'From ' + (msg.from || msg.sender || 'unknown sender') + ' · ' + fmtDate(msg.received_at || msg.receivedDateTime),
           submitLabel: 'Close',
-          body: `<div class="card-quiet" style="padding:12px;max-height:44vh;overflow:auto"><div class="msg-view">${esc(msg.body || msg.body_preview || '(no body text)')}</div></div>
-            <p style="font-size:11px;color:var(--text-2);margin:0">Codes are shown exactly as they arrive. Nothing is copied or filled in automatically.</p>`,
+          body: `<div class="card-quiet" style="padding:12px;max-height:34vh;overflow:auto"><div class="msg-view">${esc(bodyText || '(no body text)')}</div></div>
+            ${code ? `<div class="flex items-center gap-2" style="margin-top:12px">
+                <div class="input" id="otp-value" style="flex:1;font-family:ui-monospace,monospace;font-size:18px;letter-spacing:.14em;text-align:center;user-select:all">${esc(code)}</div>
+                <button type="button" class="btn btn-primary btn-sm" id="copy-otp" style="white-space:nowrap"><i data-lucide="copy"></i>Copy OTP</button>
+              </div>` : `<p style="font-size:11.5px;color:var(--text-2);margin:0">No code found in this message. It may be an older email or not a verification mail.</p>`}`,
           onSubmit: async (fd, wrap) => { wrap.remove(); },
         });
+        icons();
+        const copyOtp = viewer.querySelector('#copy-otp');
+        if (copyOtp) {
+          copyOtp.addEventListener('click', async () => {
+            try {
+              await navigator.clipboard.writeText(code);
+              copyOtp.textContent = 'Copied';
+              toast('OTP copied: ' + code, 'ok');
+            } catch (err) {
+              toast('Copy failed, long-press the code to copy it', 'warn');
+            }
+          });
+        }
       } catch (err) {
         setBusy(otp, false);
         toast(err.status === 404 ? 'No messages in that mailbox yet' : (err.message || 'Could not fetch the latest email'), 'error');

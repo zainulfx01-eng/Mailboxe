@@ -389,40 +389,61 @@ export async function renderBatches() {
   document.getElementById('new-batch').addEventListener('click', async () => {
     const { data: boxes } = await fetchRows('mailboxes', (q) => q.select('id,email,friendly_name').order('created_at', { ascending: false }));
     const list = (boxes || []).map((m) => `
-      <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:#202A3A;font-size:12.5px">
+      <label style="display:flex;align-items:center;gap:8px;padding:10px;border:1px solid var(--border);border-radius:10px;background:#202A3A;font-size:12.5px">
         <input type="checkbox" name="mailbox_ids" value="${esc(m.id)}" style="width:16px;height:16px;accent-color:#347FEA"/>
         <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.friendly_name || m.email || m.id)}</span>
       </label>`).join('');
 
     openDialog({
       title: 'Create batch',
-      description: 'The access key is generated on the server and shown to you once.',
+      description: 'Tick the mailboxes for this batch. A unique access key is generated and shown once.',
       submitLabel: 'Create batch',
       busyLabel: 'Creating',
       body: `
-        <div><label class="label">Batch name</label><input class="input" name="name" required maxlength="80" placeholder="OTP batch 1"/></div>
-        <div><label class="label">Description</label><textarea class="textarea" name="description" maxlength="300" placeholder="What this batch is for"></textarea></div>
-        <div class="grid grid-cols-2 gap-2">
-          <div><label class="label">Starts</label><input class="input" type="date" name="starts_at"/></div>
-          <div><label class="label">Expires</label><input class="input" type="date" name="expires_at"/></div>
-        </div>
-        <div><label class="label">Max members</label><input class="input" type="number" name="max_members" min="1" max="5000" placeholder="10"/></div>
-        <div><label class="label">Mailboxes in this batch</label>
+        <div style="display:flex;flex-direction:column;gap:8px">
           ${list || '<div class="notice notice-info"><i data-lucide="info"></i><div>No mailboxes connected yet. Connect one on the Mailboxes page first.</div></div>'}
         </div>`,
       onSubmit: async (fd) => {
+        const ids = fd.getAll('mailbox_ids');
         const body = {
-          name: String(fd.get('name') || '').trim(),
-          description: String(fd.get('description') || '').trim(),
-          starts_at: fd.get('starts_at') || null,
-          expires_at: fd.get('expires_at') || null,
-          max_members: fd.get('max_members') ? Number(fd.get('max_members')) : null,
-          mailbox_ids: fd.getAll('mailbox_ids'),
+          name: 'Batch ' + new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }),
+          mailbox_ids: ids,
         };
         const res = await api('/admin/batches', { method: 'POST', body });
         const key = res && (res.access_key || res.key);
-        toast(key ? 'Batch created. Key: ' + key : 'Batch created');
         renderBatches();
+        if (key) {
+          const wrap = openDialog({
+            title: 'Batch created',
+            description: 'This access key is shown only once. Copy it now and send it to your members.',
+            submitLabel: 'Done',
+            body: `<div class="flex gap-2">
+                <input class="input" id="new-key" value="${esc(key)}" readonly style="font-family:ui-monospace,monospace;font-size:14px;letter-spacing:.06em;user-select:all;flex:1"/>
+                <button type="button" class="btn btn-primary btn-sm" id="copy-key" style="white-space:nowrap"><i data-lucide="copy"></i>Copy</button>
+              </div>
+              <p style="font-size:11.5px;color:var(--text-2);margin:0">${ids.length} mailbox${ids.length === 1 ? '' : 'es'} in this batch</p>`,
+            onSubmit: async (fd2, w) => { w.remove(); },
+          });
+          icons();
+          const copyBtn = wrap.querySelector('#copy-key');
+          if (copyBtn) {
+            copyBtn.addEventListener('click', async () => {
+              const val = wrap.querySelector('#new-key').value;
+              try {
+                await navigator.clipboard.writeText(val);
+                copyBtn.textContent = 'Copied';
+                toast('Access key copied', 'ok');
+              } catch (e) {
+                const inp = wrap.querySelector('#new-key');
+                inp.focus();
+                inp.select();
+                toast('Long-press the key and copy it', 'warn');
+              }
+            });
+          }
+        } else {
+          toast('Batch created');
+        }
       },
     });
   });
