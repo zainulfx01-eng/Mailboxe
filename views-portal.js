@@ -113,13 +113,13 @@ export async function renderPortal() {
 function extractCode(text) {
   const raw = String(text || '');
   if (!raw) return '';
-  const near = /(?:code|otp|passcode|pin|verification|verify|one[- ]time)[^0-9A-Za-z]{0,24}([0-9]{4,8}|[A-Z0-9]{5,8})/i;
-  const nearMatch = raw.match(near);
-  if (nearMatch) return nearMatch[1].trim();
-  const digits = raw.match(/\b([0-9]{4,8})\b/g);
-  if (digits && digits.length) return digits.sort((a, b) => b.length - a.length)[0];
-  const mixed = raw.match(/\b(?=[A-Z0-9]*[0-9])(?=[A-Z0-9]*[A-Z])[A-Z0-9]{5,8}\b/);
-  if (mixed) return mixed[0];
+  const lines = raw.split(/\n/);
+  const lone = lines.map((l) => l.trim()).filter((l) => /^\d{4,8}$/.test(l));
+  if (lone.length) return lone[lone.length - 1];
+  const near = raw.match(/(?:code|otp|passcode|pin|verification|verify|one[- ]time)(?:\s|\W){0,24}(\d{4,8})/i);
+  if (near) return near[1];
+  const digits = raw.match(/\b(\d{4,8})\b/g);
+  if (digits && digits.length) return digits[digits.length - 1];
   return '';
 }
 

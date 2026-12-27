@@ -388,11 +388,22 @@ export async function renderBatches() {
 
   document.getElementById('new-batch').addEventListener('click', async () => {
     const { data: boxes } = await fetchRows('mailboxes', (q) => q.select('id,email,friendly_name').order('created_at', { ascending: false }));
-    const list = (boxes || []).map((m) => `
+    const { data: links } = await fetchRows('batch_mailboxes', (q) => q.select('mailbox_id,batches(name)'));
+    const inBatches = {};
+    (links || []).forEach((l) => {
+      const id = l.mailbox_id;
+      const name = l.batches && l.batches.name ? l.batches.name : 'a batch';
+      inBatches[id] = inBatches[id] ? inBatches[id] + ', ' + name : name;
+    });
+    const list = (boxes || []).map((m) => {
+      const taken = inBatches[m.id] ? `<span style="font-size:10.5px;color:#F59E0B;white-space:nowrap;flex:0 0 auto">· in ${esc(inBatches[m.id])}</span>` : '';
+      return `
       <label style="display:flex;align-items:center;gap:8px;padding:10px;border:1px solid var(--border);border-radius:10px;background:#202A3A;font-size:12.5px">
         <input type="checkbox" name="mailbox_ids" value="${esc(m.id)}" style="width:16px;height:16px;accent-color:#347FEA"/>
-        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.friendly_name || m.email || m.id)}</span>
-      </label>`).join('');
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0">${esc(m.friendly_name || m.email || m.id)}</span>
+        ${taken}
+      </label>`;
+    }).join('');
 
     openDialog({
       title: 'Create batch',
