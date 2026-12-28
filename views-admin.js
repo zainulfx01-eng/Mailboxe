@@ -388,41 +388,85 @@ export async function renderBatches() {
 
   document.getElementById('new-batch').addEventListener('click', async () => {
     const { data: boxes } = await fetchRows('mailboxes', (q) => q.select('id,email,friendly_name').order('created_at', { ascending: false }));
-    const { data: links } = await fetchRows('batch_mailboxes', (q) => q.select('mailbox_id,batches(name)'));
-    const inBatches = {};
+    const { data: links } = await fetchRows('batch_mailboxes', (q) => q.select('mailbox_id,batches(name,batch_type,app_name)'));
+
+    // group mailboxes by the batch they already sit in: "Free", "Type 1", or the app name
+    const groups = {};
+    const used = {};
     (links || []).forEach((l) => {
-      const id = l.mailbox_id;
-      const name = l.batches && l.batches.name ? l.batches.name : 'a batch';
-      inBatches[id] = inBatches[id] ? inBatches[id] + ', ' + name : name;
+      const b = l.batches || {};
+      const head = b.batch_type === 'otp' ? (b.app_name || 'OTP batch') : 'Type 1';
+      used[l.mailbox_id] = head;
     });
-    const list = (boxes || []).map((m) => {
-      const taken = inBatches[m.id] ? `<span style="font-size:10.5px;color:#F59E0B;white-space:nowrap;flex:0 0 auto">· in ${esc(inBatches[m.id])}</span>` : '';
-      return `
-      <label style="display:flex;align-items:center;gap:8px;padding:10px;border:1px solid var(--border);border-radius:10px;background:#202A3A;font-size:12.5px">
-        <input type="checkbox" name="mailbox_ids" value="${esc(m.id)}" style="width:16px;height:16px;accent-color:#347FEA"/>
-        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0">${esc(m.friendly_name || m.email || m.id)}</span>
-        ${taken}
-      </label>`;
+
+    (boxes || []).forEach((m) => {
+      const head = used[m.id] || 'Free mailboxes';
+      if (!groups[head]) groups[head] = [];
+      groups[head].push(m);
+    });
+
+    const headOrder = Object.keys(groups).sort((a, b) => {
+      if (a === 'Free mailboxes') return -1;
+      if (b === 'Free mailboxes') return 1;
+      if (a === 'Type 1') return -1;
+      if (b === 'Type 1') return 1;
+      return a.localeCompare(b);
+    });
+
+    const sections = headOrder.map((head) => {
+      const rows = groups[head].map((m) => `
+        <label style="display:flex;align-items:center;gap:8px;padding:9px 10px;border:1px solid var(--border);border-radius:10px;background:#202A3A;font-size:12.5px">
+          <input type="checkbox" name="mailbox_ids" value="${esc(m.id)}" style="width:16px;height:16px;accent-color:#347FEA"/>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0">${esc(m.friendly_name || m.email || m.id)}</span>
+        </label>`).join('');
+      const tone = head === 'Free mailboxes' ? '#22C55E' : '#F59E0B';
+      return `<div style="margin-top:12px">
+        <p style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:${tone};margin:0 0 6px">${esc(head)}</p>
+        <div style="display:flex;flex-direction:column;gap:6px">${rows}</div>
+      </div>`;
     }).join('');
 
     const dlg = openDialog({
       title: 'Create batch',
-      description: 'Tick the mailboxes for this batch. A unique access key is generated and shown once.',
+      description: 'Pick the type, then tick the mailboxes. The access key is generated once and shown after saving.',
       submitLabel: 'Create batch',
       busyLabel: 'Creating',
       body: `
-        ${list ? `<label style="display:flex;align-items:center;gap:8px;padding:9px 10px;border:1px solid var(--border);border-radius:10px;background:#171E2B;font-size:12px;color:#9CA8BC">
+        <div>
+          <label class="label">Batch type</label>
+          <div class="flex gap-2">
+            <label style="flex:1;display:flex;align-items:center;gap:6px;padding:9px 10px;border:1px solid var(--border);border-radius:10px;background:#202A3A;font-size:12px">
+              <input type="radio" name="batch_type" value="general" checked style="accent-color:#347FEA"/>
+              <span>Type 1</span>
+            </label>
+            <label style="flex:1;display:flex;align-items:center;gap:6px;padding:9px 10px;border:1px solid var(--border);border-radius:10px;background:#202A3A;font-size:12px">
+              <input type="radio" name="batch_type" value="otp" style="accent-color:#347FEA"/>
+              <span>OTP selling</span>
+            </label>
+          </div>
+        </div>
+        <div id="app-wrap" style="display:none">
+          <label class="label">App or site name</label>
+          <input class="input" name="app_name" maxlength="60" placeholder="Catrove" autocomplete="off"/>
+          <p style="font-size:11px;color:var(--text-2);margin:6px 0 0">Members only get an OTP when the newest mail comes from this app. Anything else is hidden.</p>
+        </div>
+        ${boxes && boxes.length ? `<label style="display:flex;align-items:center;gap:8px;padding:9px 10px;border:1px solid var(--border);border-radius:10px;background:#171E2B;font-size:12px;color:#9CA8BC">
           <input type="checkbox" id="tick-all" style="width:16px;height:16px;accent-color:#347FEA"/>
           <span id="tick-count">Select all</span>
         </label>` : ''}
-        <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
-          ${list || '<div class="notice notice-info"><i data-lucide="info"></i><div>No mailboxes connected yet. Connect one on the Mailboxes page first.</div></div>'}
-        </div>`,
+        ${sections || '<div class="notice notice-info"><i data-lucide="info"></i><div>No mailboxes connected yet. Connect one on the Mailboxes page first.</div></div>'}`,
       onSubmit: async (fd) => {
         const ids = fd.getAll('mailbox_ids');
+        const type = String(fd.get('batch_type') || 'general');
+        const appName = String(fd.get('app_name') || '').trim();
+        if (type === 'otp' && !appName) throw new Error('Put the app or site name for an OTP batch');
+        if (!ids.length) throw new Error('Tick at least one mailbox');
+        const stamp = new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
         const body = {
-          name: 'Batch ' + new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }),
+          name: type === 'otp' ? appName + ' · ' + stamp : 'Type 1 · ' + stamp,
           mailbox_ids: ids,
+          batch_type: type,
+          app_name: type === 'otp' ? appName : null,
         };
         const res = await api('/admin/batches', { method: 'POST', body });
         const key = res && (res.access_key || res.key);
@@ -436,7 +480,7 @@ export async function renderBatches() {
                 <input class="input" id="new-key" value="${esc(key)}" readonly style="font-family:ui-monospace,monospace;font-size:14px;letter-spacing:.06em;user-select:all;flex:1"/>
                 <button type="button" class="btn btn-primary btn-sm" id="copy-key" style="white-space:nowrap"><i data-lucide="copy"></i>Copy</button>
               </div>
-              <p style="font-size:11.5px;color:var(--text-2);margin:0">${ids.length} mailbox${ids.length === 1 ? '' : 'es'} in this batch</p>`,
+              <p style="font-size:11.5px;color:var(--text-2);margin:0">${type === 'otp' ? 'OTP batch for ' + esc(appName) : 'Type 1 batch'} · ${ids.length} mailbox${ids.length === 1 ? '' : 'es'}</p>`,
             onSubmit: async (fd2, w) => { w.remove(); },
           });
           icons();
@@ -462,20 +506,32 @@ export async function renderBatches() {
       },
     });
 
+    // toggle the app name field with the type
+    const radios = dlg.querySelectorAll('input[name="batch_type"]');
+    const appWrap = dlg.querySelector('#app-wrap');
+    radios.forEach((r) => r.addEventListener('change', () => {
+      const otp = dlg.querySelector('input[name="batch_type"]:checked').value === 'otp';
+      appWrap.style.display = otp ? 'block' : 'none';
+      if (otp) {
+        const inp = appWrap.querySelector('input[name="app_name"]');
+        if (inp) setTimeout(() => inp.focus(), 50);
+      }
+    }));
+
     const tickAll = dlg.querySelector('#tick-all');
     if (tickAll) {
-      const boxes = dlg.querySelectorAll('input[name="mailbox_ids"]');
+      const allBoxes = dlg.querySelectorAll('input[name="mailbox_ids"]');
       const label = dlg.querySelector('#tick-count');
       const sync = () => {
-        const on = Array.from(boxes).filter((b) => b.checked).length;
-        label.textContent = on ? on + ' of ' + boxes.length + ' selected' : 'Select all';
-        tickAll.checked = on === boxes.length && boxes.length > 0;
+        const on = Array.from(allBoxes).filter((b) => b.checked).length;
+        label.textContent = on ? on + ' of ' + allBoxes.length + ' selected' : 'Select all';
+        tickAll.checked = on === allBoxes.length && allBoxes.length > 0;
       };
       tickAll.addEventListener('change', () => {
-        boxes.forEach((b) => { b.checked = tickAll.checked; });
+        allBoxes.forEach((b) => { b.checked = tickAll.checked; });
         sync();
       });
-      boxes.forEach((b) => b.addEventListener('change', sync));
+      allBoxes.forEach((b) => b.addEventListener('change', sync));
     }
   });
 

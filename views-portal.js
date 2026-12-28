@@ -159,6 +159,7 @@ export async function renderInbox() {
         </div>
         <a href="#/portal" style="font-size:12px;color:#7aa9f5;white-space:nowrap">Change key</a>
       </div>
+      <div id="otp-banner-host"></div>
       <div id="inbox-list" class="grid gap-3" style="margin-top:14px">
         <div class="skeleton" style="height:92px"></div>
         <div class="skeleton" style="height:92px"></div>
@@ -169,7 +170,20 @@ export async function renderInbox() {
 
   const batch = getBatch();
   const line = main.querySelector('#batch-line');
+  const isOtpBatch = Boolean(batch && batch.batch_type === 'otp');
+  const appName = batch && batch.app_name ? batch.app_name : '';
   if (batch && batch.name) line.textContent = batch.name + (batch.expires_at ? ' · expires ' + fmtDate(batch.expires_at) : '');
+
+  if (isOtpBatch && appName) {
+    const head = main.querySelector('#otp-banner-host');
+    if (head) {
+      head.innerHTML = `<div class="card" style="padding:11px 13px;margin-top:12px;display:flex;align-items:center;gap:9px;border-color:#293344">
+        <i data-lucide="shield-check" style="width:16px;height:16px;color:#22C55E;flex:0 0 auto"></i>
+        <div style="font-size:12px;line-height:1.5;color:#9CA8BC">OTP batch for <span style="color:#F4F6FC;font-weight:600">${esc(appName)}</span>. Only codes from this app are shown.</div>
+      </div>`;
+      icons();
+    }
+  }
 
   const list = main.querySelector('#inbox-list');
   let mailboxes = [];
@@ -230,9 +244,12 @@ export async function renderInbox() {
         setBusy(otp, false);
         const msg = res && (res.message || res.latest || null);
         if (!msg) {
+          const wanted = res && res.filtered ? (res.app_name || appName) : '';
           openDialog({
-            title: 'Inbox is empty',
-            description: 'No messages in this mailbox yet. Try again in a few seconds.',
+            title: wanted ? 'No code from ' + wanted + ' yet' : 'Inbox is empty',
+            description: wanted
+              ? 'The newest mail in this mailbox is not from ' + wanted + '. Wait for the code to arrive, then tap Get OTP again.'
+              : 'No messages in this mailbox yet. Try again in a few seconds.',
             submitLabel: 'Close',
             onSubmit: async (fd, wrap) => { wrap.remove(); },
           });
