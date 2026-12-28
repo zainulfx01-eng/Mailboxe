@@ -201,7 +201,8 @@ export async function renderMailboxes() {
     active: '#/mailboxes',
     title: 'Mailboxes',
     subtitle: 'Microsoft 365 accounts authorized for this portal',
-    actions: `<button class="btn btn-primary btn-sm" id="connect-mb"><i data-lucide="plug"></i>Connect</button>`,
+    actions: `<button class="btn btn-primary btn-sm" id="connect-mb"><i data-lucide="plug"></i>Connect</button>
+      <button class="btn btn-line btn-sm" id="connect-gmail" style="margin-left:8px"><i data-lucide="mail"></i>Connect Gmail</button>`,
   });
   root.innerHTML = `<div class="skeleton" style="height:120px"></div>`;
   const { data: mailboxes, error } = await fetchRows('mailboxes', (q) => q.order('created_at', { ascending: false }));
@@ -283,6 +284,20 @@ export async function renderMailboxes() {
       const res = await api('/admin/microsoft/authorize', { method: 'POST', body: {} });
       if (res && res.url) { window.location.href = res.url; return; }
       throw new Error('The backend did not return a Microsoft sign-in URL.');
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setBusy(btn, false);
+    }
+  });
+
+  document.getElementById('connect-gmail').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    setBusy(btn, true, 'Opening');
+    try {
+      const res = await api('/admin/google/authorize', { method: 'POST', body: {} });
+      if (res && res.url) { window.location.href = res.url; return; }
+      throw new Error('The backend did not return a Google sign-in URL. Is GOOGLE_CLIENT_ID set on the worker?');
     } catch (err) {
       toast(err.message, 'error');
     } finally {
