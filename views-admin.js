@@ -402,30 +402,34 @@ export async function renderBatches() {
   paint();
 
   document.getElementById('new-batch').addEventListener('click', async () => {
-    const { data: boxes } = await fetchRows('mailboxes', (q) => q.select('id,email,friendly_name').order('created_at', { ascending: false }));
+    const { data: boxes } = await fetchRows('mailboxes', (q) => q.select('id,email,friendly_name,provider').order('created_at', { ascending: false }));
     const { data: links } = await fetchRows('batch_mailboxes', (q) => q.select('mailbox_id,batches(name,batch_type,app_name)'));
 
     // group mailboxes by the batch they already sit in: "Free", "Type 1", or the app name
-    const groups = {};
     const used = {};
     (links || []).forEach((l) => {
       const b = l.batches || {};
-      const head = b.batch_type === 'otp' ? (b.app_name || 'OTP batch') : 'Type 1';
-      used[l.mailbox_id] = head;
+      used[l.mailbox_id] = b.batch_type === 'otp' ? (b.app_name || 'OTP batch') : 'Type 1';
     });
 
+    const providerLabel = (p) => (p === 'google' ? 'Gmail' : 'Outlook');
+
+    // headings are "<batch group> · <provider>" so Gmail never shares a row with Hotmail
+    const groups = {};
     (boxes || []).forEach((m) => {
-      const head = used[m.id] || 'Free mailboxes';
+      const batchGroup = used[m.id] || 'Free mailboxes';
+      const head = batchGroup + ' · ' + providerLabel(m.provider);
       if (!groups[head]) groups[head] = [];
       groups[head].push(m);
     });
 
+    const rank = (name) => (name === 'Free mailboxes' ? 0 : name === 'Type 1' ? 1 : 2);
     const headOrder = Object.keys(groups).sort((a, b) => {
-      if (a === 'Free mailboxes') return -1;
-      if (b === 'Free mailboxes') return 1;
-      if (a === 'Type 1') return -1;
-      if (b === 'Type 1') return 1;
-      return a.localeCompare(b);
+      const [ga, pa] = a.split(' · ');
+      const [gb, pb] = b.split(' · ');
+      if (rank(ga) !== rank(gb)) return rank(ga) - rank(gb);
+      if (ga !== gb) return ga.localeCompare(gb);
+      return pa === 'Outlook' ? -1 : pb === 'Outlook' ? 1 : 0;
     });
 
     const sections = headOrder.map((head) => {
@@ -434,7 +438,7 @@ export async function renderBatches() {
           <input type="checkbox" name="mailbox_ids" value="${esc(m.id)}" style="width:16px;height:16px;accent-color:#347FEA"/>
           <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0">${esc(m.friendly_name || m.email || m.id)}</span>
         </label>`).join('');
-      const tone = head === 'Free mailboxes' ? '#22C55E' : '#F59E0B';
+      const tone = head.indexOf('Free mailboxes') === 0 ? '#22C55E' : '#F59E0B';
       return `<div style="margin-top:12px">
         <p style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:${tone};margin:0 0 6px">${esc(head)}</p>
         <div style="display:flex;flex-direction:column;gap:6px">${rows}</div>
