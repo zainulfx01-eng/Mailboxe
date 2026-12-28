@@ -16,6 +16,18 @@ function saveSession(token, batch) {
     sessionStorage.setItem(BATCH_KEY, JSON.stringify(batch || null));
   } catch (e) { return; }
 }
+const SAVED_KEY = 'eip-saved-access-key';
+
+function getSavedKey() {
+  try { return localStorage.getItem(SAVED_KEY) || ''; } catch (e) { return ''; }
+}
+function setSavedKey(key) {
+  try { localStorage.setItem(SAVED_KEY, key); } catch (e) { return; }
+}
+function forgetSavedKey() {
+  try { localStorage.removeItem(SAVED_KEY); } catch (e) { return; }
+}
+
 export function clearSession() {
   try {
     sessionStorage.removeItem(TOKEN_KEY);
@@ -75,8 +87,30 @@ export async function renderPortal() {
     clearBtn.textContent = 'Use a different key';
   }
 
+  // this device remembers the last working key, so a returning member lands straight in
+  const remembered = getSavedKey();
+  if (!existing && remembered) {
+    result.innerHTML = '<div class="skeleton" style="height:64px;margin-top:16px"></div>';
+    setBusy(submit, true, 'Opening');
+    try {
+      const res = await api('/portal/validate', { method: 'POST', body: { key: remembered }, auth: false });
+      const token = res && (res.token || res.session_token);
+      if (!token) throw new Error('expired');
+      const batch = res.batch || {};
+      saveSession(token, Object.assign({}, batch, { mailbox_count: res.mailbox_count != null ? res.mailbox_count : batch.mailbox_count }));
+      location.hash = '#/inbox';
+      return;
+    } catch (err) {
+      // expired, revoked or rate limited: drop it quietly and show the form
+      if (err.status !== 429) forgetSavedKey();
+      result.innerHTML = '';
+      setBusy(submit, false);
+    }
+  }
+
   clearBtn.addEventListener('click', () => {
     clearSession();
+    forgetSavedKey();
     input.value = '';
     result.innerHTML = '';
     errEl.textContent = '';
@@ -97,6 +131,7 @@ export async function renderPortal() {
       if (!token) throw new Error('The server did not return a session. Try again.');
       const batch = res.batch || {};
       saveSession(token, Object.assign({}, batch, { mailbox_count: res.mailbox_count != null ? res.mailbox_count : batch.mailbox_count }));
+      setSavedKey(raw.trim());
       input.value = '';
       toast('Access granted', 'ok');
       location.hash = '#/inbox';
@@ -157,7 +192,7 @@ export async function renderInbox() {
           <h1 style="font-size:17px;font-weight:650;margin:0">Your mailboxes</h1>
           <p id="batch-line" style="font-size:11.5px;color:var(--text-2);margin:3px 0 0"></p>
         </div>
-        <a href="#/portal" style="font-size:12px;color:#7aa9f5;white-space:nowrap">Change key</a>
+        <button type="button" id="change-key" style="font-size:12px;color:#7aa9f5;white-space:nowrap;background:none;border:0;padding:0">Change key</button>
       </div>
       <div id="otp-banner-host"></div>
       <div id="inbox-list" class="grid gap-3" style="margin-top:14px">
@@ -167,6 +202,15 @@ export async function renderInbox() {
     </div>`,
   });
   icons();
+
+  const changeBtn = main.querySelector('#change-key');
+  if (changeBtn) {
+    changeBtn.addEventListener('click', () => {
+      clearSession();
+      forgetSavedKey();
+      location.hash = '#/portal';
+    });
+  }
 
   const batch = getBatch();
   const line = main.querySelector('#batch-line');
