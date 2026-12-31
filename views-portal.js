@@ -214,9 +214,22 @@ export async function renderInbox() {
 
   const batch = getBatch();
   const line = main.querySelector('#batch-line');
+  let mailboxes = [];
   const isOtpBatch = Boolean(batch && batch.batch_type === 'otp');
   const appName = batch && batch.app_name ? batch.app_name : '';
-  if (batch && batch.name) line.textContent = batch.name + (batch.expires_at ? ' · expires ' + fmtDate(batch.expires_at) : '');
+  function batchLine() {
+    const bits = [];
+    if (batch && batch.name) bits.push(batch.name);
+    if (line && mailboxes.length) {
+      const total = mailboxes.length;
+      const used = mailboxes.filter((m) => m.used).length;
+      bits.push(total + (total === 1 ? ' email' : ' emails'));
+      if (used) bits.push(used + ' used');
+    }
+    if (batch && batch.expires_at) bits.push('expires ' + fmtDate(batch.expires_at));
+    if (line) line.textContent = bits.join(' · ');
+  }
+  batchLine();
 
   if (isOtpBatch && appName) {
     const head = main.querySelector('#otp-banner-host');
@@ -230,7 +243,6 @@ export async function renderInbox() {
   }
 
   const list = main.querySelector('#inbox-list');
-  let mailboxes = [];
 
   async function load() {
     try {
@@ -251,6 +263,7 @@ export async function renderInbox() {
   }
 
   function paint() {
+    batchLine();
     if (!mailboxes.length) {
       list.innerHTML = `<div class="card">${emptyState('inbox', 'No mailboxes in this batch', 'Your key is valid but no mailbox is assigned to it yet. Contact the administrator.')}</div>`;
       icons();
